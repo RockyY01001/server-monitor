@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+body {
+  @apply bg-gray-950 text-gray-100;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+@keyframes blink-bg {
+  0%, 100% { background-color: rgb(127 29 29 / 0.6); }
+  50%       { background-color: rgb(185 28 28 / 0.3); }
+}
+
+.row-critical { animation: blink-bg 1.2s ease-in-out infinite; }
+.row-offline  { animation: blink-bg 1.2s ease-in-out infinite; }

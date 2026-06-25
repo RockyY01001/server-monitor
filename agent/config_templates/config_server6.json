@@ -1,0 +1,12 @@
+{
+  "server_name": "Сервер 6",
+  "server_id": "server6",
+  "central_url": "https://server-monitor-m6si.onrender.com/api/heartbeat",
+  "secret_key": "SECRET123",
+  "check_interval": 30,
+  "processes": {
+    "FastExecuteScript.exe": {
+      "expected_count": 3
+    }
+  }
+}
