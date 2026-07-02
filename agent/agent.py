@@ -3,6 +3,8 @@ import os
 import json
 import time
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from datetime import datetime, timezone
 
 import psutil
@@ -72,12 +74,49 @@ def send_heartbeat(config):
     logging.info('Heartbeat sent OK status=%s', resp.status_code)
 
 
+# ── Hang protection ──────────────────────────────────────────────────────────
+# psutil process enumeration can block indefinitely on Windows (no timeout of
+# its own), which used to freeze the whole service for hours with no error
+# logged. send_heartbeat_safe bounds each attempt; watchdog_loop kills the
+# process if nothing has succeeded for a while so the Windows Service Manager
+# can restart it (see install.bat for the `sc failure` recovery config).
+HEARTBEAT_TIMEOUT = 25
+WATCHDOG_TIMEOUT = 180
+WATCHDOG_CHECK_INTERVAL = 15
+
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='heartbeat')
+_last_success = time.time()
+
+
+def send_heartbeat_safe(config):
+    global _last_success
+    future = _executor.submit(send_heartbeat, config)
+    try:
+        future.result(timeout=HEARTBEAT_TIMEOUT)
+        _last_success = time.time()
+    except FutureTimeoutError:
+        logging.error('Heartbeat timed out after %ss (hung call, likely psutil or network)', HEARTBEAT_TIMEOUT)
+    except Exception as exc:
+        logging.error('Error: %s', exc)
+
+
+def watchdog_loop():
+    while True:
+        time.sleep(WATCHDOG_CHECK_INTERVAL)
+        if time.time() - _last_success > WATCHDOG_TIMEOUT:
+            logging.critical('No successful heartbeat in %ss, restarting process', WATCHDOG_TIMEOUT)
+            os._exit(1)
+
+
 def run_loop():
+    global _last_success
     logging.info('Agent started')
+    _last_success = time.time()
+    threading.Thread(target=watchdog_loop, daemon=True).start()
     while True:
         try:
             config = load_config()
-            send_heartbeat(config)
+            send_heartbeat_safe(config)
             interval = config.get('check_interval', 30)
         except Exception as exc:
             logging.error('Error: %s', exc)
@@ -110,10 +149,13 @@ if WIN32:
                 (self._svc_name_, ''),
             )
             logging.info('Service started')
+            global _last_success
+            _last_success = time.time()
+            threading.Thread(target=watchdog_loop, daemon=True).start()
             while self._running:
                 try:
                     config = load_config()
-                    send_heartbeat(config)
+                    send_heartbeat_safe(config)
                     interval = config.get('check_interval', 30)
                 except Exception as exc:
                     logging.error('Error: %s', exc)
