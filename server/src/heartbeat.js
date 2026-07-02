@@ -72,4 +72,8 @@ function getAlerts(server_id) {
   ).all(server_id);
 }
 
-module.exports = { handleHeartbeat, getAllStatuses, getHistory, getAlerts };
+function deleteServer(server_id) {
+  db.prepare('DELETE FROM server_status WHERE server_id=?').run(server_id);
+}
+
+module.exports = { handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer };

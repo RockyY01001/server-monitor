@@ -4,7 +4,7 @@ require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const WebSocket = require('ws');
-const { handleHeartbeat, getAllStatuses, getHistory, getAlerts } = require('./heartbeat');
+const { handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer } = require('./heartbeat');
 const { sendMessage } = require('./telegram');
 
 const app = express();
@@ -42,6 +42,15 @@ app.get('/api/status', (_req, res) => res.json(getAllStatuses()));
 app.get('/api/history/:id', (req, res) => res.json(getHistory(req.params.id)));
 
 app.get('/api/alerts/:id', (req, res) => res.json(getAlerts(req.params.id)));
+
+app.delete('/api/server/:id', (req, res) => {
+  if (req.query.secret_key !== (process.env.SECRET_KEY || 'SECRET123')) {
+    return res.status(401).json({ error: 'Invalid secret key' });
+  }
+  deleteServer(req.params.id);
+  broadcast({ type: 'update', servers: getAllStatuses() });
+  res.json({ ok: true });
+});
 
 app.post('/api/test-alert', (_req, res) => {
   sendMessage('🔔 Тестовый алерт от системы мониторинга\n' + new Date().toLocaleString('ru-RU'));

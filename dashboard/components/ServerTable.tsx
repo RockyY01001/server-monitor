@@ -60,22 +60,54 @@ export default function ServerTable() {
     setLastUpdate(new Date());
   }
 
-  useEffect(() => {
+  function fetchStatus() {
     fetch(`${SERVER_URL}/api/status`)
       .then(r => r.json())
       .then(applyUpdate)
       .catch(() => {});
+  }
 
-    const ws = new WebSocket(WS_URL);
-    ws.onopen  = () => setWsOk(true);
-    ws.onclose = () => setWsOk(false);
-    ws.onmessage = (e) => {
-      try {
-        const msg = JSON.parse(e.data);
-        if (msg.type === 'init' || msg.type === 'update') applyUpdate(msg.servers);
-      } catch { /* ignore */ }
+  useEffect(() => {
+    let stopped = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout>;
+    let reconnectDelay = 1000;
+
+    function connect() {
+      ws = new WebSocket(WS_URL);
+      ws.onopen = () => {
+        setWsOk(true);
+        reconnectDelay = 1000;
+        fetchStatus(); // catch up on anything missed while disconnected
+      };
+      ws.onclose = () => {
+        setWsOk(false);
+        if (stopped) return;
+        reconnectTimer = setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+      };
+      ws.onerror = () => ws?.close();
+      ws.onmessage = (e) => {
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg.type === 'init' || msg.type === 'update') applyUpdate(msg.servers);
+        } catch { /* ignore */ }
+      };
+    }
+
+    fetchStatus();
+    connect();
+
+    // Safety-net poll: keeps data fresh even if the WS looks open but is
+    // actually a dead/half-open connection (no close event fired).
+    const pollId = setInterval(fetchStatus, 30_000);
+
+    return () => {
+      stopped = true;
+      clearTimeout(reconnectTimer);
+      clearInterval(pollId);
+      ws?.close();
     };
-    return () => ws.close();
   }, []);
 
   const okCount  = servers.filter(s => s.status === 'ok').length;
