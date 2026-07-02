@@ -4,7 +4,10 @@ require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const WebSocket = require('ws');
-const { handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer } = require('./heartbeat');
+const {
+  handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer,
+  requestRefresh, requestRefreshAll, consumeRefresh,
+} = require('./heartbeat');
 const { sendMessage } = require('./telegram');
 
 const app = express();
@@ -55,6 +58,23 @@ app.delete('/api/server/:id', (req, res) => {
 app.post('/api/test-alert', (_req, res) => {
   sendMessage('🔔 Тестовый алерт от системы мониторинга\n' + new Date().toLocaleString('ru-RU'));
   res.json({ ok: true });
+});
+
+// Ask every known agent to send its next heartbeat immediately instead of
+// waiting out its normal interval — used by the dashboard's "Обновить" button.
+app.post('/api/refresh', (_req, res) => {
+  const ids = requestRefreshAll();
+  res.json({ ok: true, servers: ids });
+});
+
+app.post('/api/refresh/:id', (req, res) => {
+  requestRefresh(req.params.id);
+  res.json({ ok: true });
+});
+
+// Agents poll this after each heartbeat to check for a pending refresh request.
+app.get('/api/command/:id', (req, res) => {
+  res.json({ refresh: consumeRefresh(req.params.id) });
 });
 
 // ── WebSocket ─────────────────────────────────────────────────────────────────

@@ -108,12 +108,42 @@ def watchdog_loop():
             os._exit(1)
 
 
+# ── On-demand refresh ────────────────────────────────────────────────────────
+# Instead of waiting for a normal 30s cycle, the agent checks in with the
+# server every few seconds while "sleeping" between heartbeats. If the
+# dashboard's refresh button requested it, it skips the rest of the wait and
+# sends a fresh heartbeat right away.
+COMMAND_POLL_INTERVAL = 3
+
+
+def check_refresh_command(config):
+    try:
+        base = config['central_url'].rsplit('/api/heartbeat', 1)[0]
+        resp = requests.get(f"{base}/api/command/{config['server_id']}", timeout=5)
+        if resp.ok:
+            return resp.json().get('refresh', False)
+    except Exception:
+        pass
+    return False
+
+
+def sleep_with_refresh_check(interval, config, should_continue=lambda: True):
+    slept = 0
+    while slept < interval and should_continue():
+        if config and check_refresh_command(config):
+            logging.info('Refresh requested from dashboard, sending heartbeat now')
+            return
+        time.sleep(COMMAND_POLL_INTERVAL)
+        slept += COMMAND_POLL_INTERVAL
+
+
 def run_loop():
     global _last_success
     logging.info('Agent started')
     _last_success = time.time()
     threading.Thread(target=watchdog_loop, daemon=True).start()
     while True:
+        config = None
         try:
             config = load_config()
             send_heartbeat_safe(config)
@@ -121,7 +151,7 @@ def run_loop():
         except Exception as exc:
             logging.error('Error: %s', exc)
             interval = 30
-        time.sleep(interval)
+        sleep_with_refresh_check(interval, config)
 
 
 # ── Windows Service ───────────────────────────────────────────────────────────
@@ -153,6 +183,7 @@ if WIN32:
             _last_success = time.time()
             threading.Thread(target=watchdog_loop, daemon=True).start()
             while self._running:
+                config = None
                 try:
                     config = load_config()
                     send_heartbeat_safe(config)
@@ -160,11 +191,7 @@ if WIN32:
                 except Exception as exc:
                     logging.error('Error: %s', exc)
                     interval = 30
-                # Sleep in 1-second chunks to respond to stop quickly
-                for _ in range(interval):
-                    if not self._running:
-                        break
-                    time.sleep(1)
+                sleep_with_refresh_check(interval, config, lambda: self._running)
 
 
 if __name__ == '__main__':

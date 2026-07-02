@@ -40,6 +40,7 @@ export default function ServerTable() {
   const [selected, setSelected]     = useState<ServerStatus | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [wsOk, setWsOk]             = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const prevStatuses                = useRef<Record<string, string>>({});
 
   function applyUpdate(list: ServerStatus[]) {
@@ -117,6 +118,17 @@ export default function ServerTable() {
     fetch(`${SERVER_URL}/api/test-alert`, { method: 'POST' }).catch(() => {});
   }
 
+  function refreshAll() {
+    if (refreshing) return;
+    setRefreshing(true);
+    fetch(`${SERVER_URL}/api/refresh`, { method: 'POST' }).catch(() => {});
+    // Agents pick up the refresh request within ~3s and reply within seconds;
+    // WS pushes updates as they arrive, this just re-polls a few times so we
+    // don't depend solely on the socket during the refresh window.
+    [3000, 6000, 10000, 15000].forEach(ms => setTimeout(fetchStatus, ms));
+    setTimeout(() => setRefreshing(false), 16000);
+  }
+
   return (
     <div className="min-h-screen p-6">
       {/* Header */}
@@ -135,6 +147,13 @@ export default function ServerTable() {
           {lastUpdate && (
             <span>обновлено {lastUpdate.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
           )}
+          <button
+            onClick={refreshAll}
+            disabled={refreshing}
+            className="px-3 py-1 bg-blue-700 hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed rounded text-white text-xs"
+          >
+            {refreshing ? 'Обновление…' : '⟳ Обновить'}
+          </button>
           <button
             onClick={testAlert}
             className="px-3 py-1 bg-gray-700 hover:bg-gray-600 rounded text-gray-300 text-xs"

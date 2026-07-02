@@ -4,6 +4,24 @@ const { checkAndAlert } = require('./alerts');
 
 const OFFLINE_MS = () => (parseInt(process.env.OFFLINE_TIMEOUT_SECONDS) || 120) * 1000;
 
+// Servers whose agent should send its next heartbeat immediately instead of
+// waiting out its normal interval. Agents poll /api/command/:id for this.
+const pendingRefresh = new Set();
+
+function requestRefresh(server_id) {
+  pendingRefresh.add(server_id);
+}
+
+function requestRefreshAll() {
+  const ids = db.prepare('SELECT server_id FROM server_status').all().map(r => r.server_id);
+  ids.forEach(id => pendingRefresh.add(id));
+  return ids;
+}
+
+function consumeRefresh(server_id) {
+  return pendingRefresh.delete(server_id);
+}
+
 function computeStatus(processes) {
   for (const data of Object.values(processes)) {
     if (data.running === 0) return 'critical';
@@ -76,4 +94,7 @@ function deleteServer(server_id) {
   db.prepare('DELETE FROM server_status WHERE server_id=?').run(server_id);
 }
 
-module.exports = { handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer };
+module.exports = {
+  handleHeartbeat, getAllStatuses, getHistory, getAlerts, deleteServer,
+  requestRefresh, requestRefreshAll, consumeRefresh,
+};
